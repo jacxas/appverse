@@ -1,0 +1,251 @@
+// APPVERSE — Data Architecture (v0.2)
+// Entidades según APPVERSE_MASTER_SPEC.md §6.
+// Proveedor actual: SQLite (sandbox). Para producción cambiar provider a "postgresql"
+// (ADR-002: los tipos usados son compatibles con PostgreSQL sin cambios de modelo).
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlite"
+  url      = env("DATABASE_URL")
+}
+
+// ---------- developers ----------
+
+model Developer {
+  id           String        @id @default(cuid())
+  name         String
+  email        String        @unique
+  passwordHash String
+  bio          String?
+  website      String?
+  role         String        @default("developer") // developer | admin
+  createdAt    DateTime      @default(now())
+  apps         App[]
+  submissions  Submission[]
+  subscriptions Subscription[]
+}
+
+// ---------- taxonomía ----------
+
+model Category {
+  id          String @id @default(cuid())
+  slug        String @unique
+  name        String
+  description String?
+  icon        String? // clave de icono del design system
+  order       Int    @default(0)
+  apps        App[]
+}
+
+// ---------- apps ----------
+
+model App {
+  id          String   @id @default(cuid())
+  slug        String   @unique
+  name        String
+  tagline     String
+  description String
+  url         String   @unique
+  domain      String
+  categoryId  String
+  category    Category @relation(fields: [categoryId], references: [id])
+  developerId String?
+  developer   Developer? @relation(fields: [developerId], references: [id])
+  pricing     String   @default("free") // free | freemium | paid | subscription
+  openSource  Boolean  @default(false)
+  repoUrl     String?
+  tags        String   @default("[]") // JSON array de strings
+  status      String   @default("published") // published | unlisted
+  featured    Boolean  @default(false)
+  source      String   @default("seed_editorial") // seed_editorial | submission
+  // sincronización externa (v0.3): metadatos objetivos con procedencia explícita.
+  // Solo los escribe el motor de ingesta; null = sin sincronizar, nunca cero.
+  repoStars      Int?
+  repoForks      Int?
+  repoIssues     Int?
+  repoLicense    String?   // SPDX id según la API de GitHub
+  repoTopics     String?   // JSON array de strings
+  repoPushedAt   DateTime?
+  dataSyncedAt   DateTime?
+  dataSyncSource String?   // github_api
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @default(now())
+
+  versions        AppVersion[]
+  audits          PwaAudit[]
+  metric          AppMetric?
+  reviews         Review[]
+  favorites       Favorite[]
+  collectionItems CollectionItem[]
+  sponsorships    Sponsorship[]
+
+  @@index([categoryId])
+  @@index([featured])
+  @@index([name])
+}
+
+model AppVersion {
+  id         String   @id @default(cuid())
+  appId      String
+  app        App      @relation(fields: [appId], references: [id], onDelete: Cascade)
+  version    String
+  changelog  String?
+  releasedAt DateTime @default(now())
+
+  @@index([appId])
+}
+
+// ---------- verificación técnica ----------
+
+model PwaAudit {
+  id              String   @id @default(cuid())
+  appId           String
+  app             App      @relation(fields: [appId], references: [id], onDelete: Cascade)
+  manifestDetected Boolean?
+  serviceWorker    Boolean?
+  offlineCapable   Boolean?
+  installable      Boolean?
+  perfScore        Int?     // 0-100 cuando exista auditoría Lighthouse automatizada
+  a11yScore        Int?
+  source           String   @default("manual_research") // declared_by_owner | manual_research | automated_audit
+  evidenceUrl      String?
+  notes            String?
+  verifiedAt       DateTime @default(now())
+
+  @@index([appId])
+}
+
+// ---------- métricas ----------
+
+model AppMetric {
+  id        String   @id @default(cuid())
+  appId     String   @unique
+  app       App      @relation(fields: [appId], references: [id], onDelete: Cascade)
+  views     Int      @default(0)
+  viewsWeek Int      @default(0)
+  clicksOut Int      @default(0)
+  weekStart DateTime?
+  updatedAt DateTime @default(now())
+}
+
+// ---------- comunidad ----------
+
+model Review {
+  id        String   @id @default(cuid())
+  appId     String
+  app       App      @relation(fields: [appId], references: [id], onDelete: Cascade)
+  authorName String
+  rating    Int // 1-5
+  body      String
+  createdAt DateTime @default(now())
+
+  @@index([appId])
+}
+
+model Collection {
+  id          String   @id @default(cuid())
+  slug        String   @unique
+  name        String
+  description String
+  icon        String?
+  editorial   Boolean  @default(true)
+  createdAt   DateTime @default(now())
+  items       CollectionItem[]
+}
+
+model CollectionItem {
+  id           String     @id @default(cuid())
+  collectionId String
+  collection   Collection @relation(fields: [collectionId], references: [id], onDelete: Cascade)
+  appId        String
+  app          App        @relation(fields: [appId], references: [id], onDelete: Cascade)
+  order        Int        @default(0)
+  note         String?
+
+  @@unique([collectionId, appId])
+  @@index([appId])
+}
+
+model Favorite {
+  id        String   @id @default(cuid())
+  appId     String
+  app       App      @relation(fields: [appId], references: [id], onDelete: Cascade)
+  visitorId String
+  createdAt DateTime @default(now())
+
+  @@unique([appId, visitorId])
+  @@index([visitorId])
+}
+
+// ---------- pipeline de publicación ----------
+
+model Submission {
+  id            String    @id @default(cuid())
+  name          String
+  url           String
+  tagline       String
+  description   String
+  categorySlug  String?
+  tags          String    @default("[]")
+  pricing       String    @default("free")
+  openSource    Boolean   @default(false)
+  repoUrl       String?
+  developerId   String?
+  developer     Developer? @relation(fields: [developerId], references: [id])
+  developerName String?
+  developerEmail String?
+  status        String    @default("pending") // pending | approved | rejected
+  reviewNotes   String?
+  submittedAt   DateTime  @default(now())
+  decidedAt     DateTime?
+
+  @@index([status])
+}
+
+// ---------- monetización ----------
+
+model Sponsorship {
+  id          String    @id @default(cuid())
+  appId       String?
+  app         App?      @relation(fields: [appId], references: [id])
+  sponsorName String
+  slot        String    @default("home_hero") // home_hero | category_top | detail_sidebar
+  status      String    @default("active") // active | paused | ended
+  startsAt    DateTime  @default(now())
+  endsAt      DateTime?
+
+  @@index([status])
+}
+
+model Subscription {
+  id          String    @id @default(cuid())
+  developerId String?
+  developer   Developer? @relation(fields: [developerId], references: [id])
+  plan        String    @default("free") // free | pro | business
+  status      String    @default("active") // active | trialing | canceled
+  startedAt   DateTime  @default(now())
+  renewsAt    DateTime?
+}
+
+// ---------- ingesta y re-verificación (v0.3) ----------
+
+// Registro auditable de cada ejecución del pipeline: qué corrió, cuándo,
+// con qué resultado ítem a ítem (evidencia en `details`, JSON).
+model IngestionRun {
+  id           String    @id @default(cuid())
+  kind         String    // github_sync | http_audit
+  trigger      String    @default("admin_manual") // admin_manual | scheduled | script
+  status       String    @default("running") // running | success | partial | failed
+  total        Int       @default(0)
+  okCount      Int       @default(0)
+  failedCount  Int       @default(0)
+  skippedCount Int       @default(0)
+  details      String?   // JSON: [{slug, ok, skipped?, status?, error?, data?}]
+  startedAt    DateTime  @default(now())
+  finishedAt   DateTime?
+
+  @@index([kind, startedAt])
+}
