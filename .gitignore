@@ -1,0 +1,23 @@
+# dependencias y build
+node_modules/
+.next/
+out/
+
+# empaquetado de despliegue (scripts/package-stage.sh)
+.zcode-site/
+
+# entorno: nunca subir secretos
+.env
+.env.*
+!.env.example
+
+# base de datos de desarrollo (regenerable con npm run db:push && npm run db:seed)
+prisma/dev.db
+prisma/dev.db-journal
+
+# generado por Next.js en dev/build
+next-env.d.ts
+
+# sistema
+.DS_Store
+*.log
